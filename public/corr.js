@@ -110,7 +110,7 @@ function crpDetail(r) {
     <b>الإجراءات المتخذة</b>
     <div style="margin:6px 0">${acts.map(a => `<div style="border:1px solid var(--border);border-radius:8px;padding:8px;margin-bottom:6px;font-size:13px;${a.done ? 'background:#F1FAF4' : ''}">
         <div style="display:flex;justify-content:space-between;gap:8px"><span><b>${crpEsc(a.type)}</b> — ${crpEsc(a.date)}${a.out_no ? ' — صادر رقم ' + crpEsc(a.out_no) + (a.out_date ? ' بتاريخ ' + crpEsc(a.out_date) : '') : ''}${a.to ? ' — إلى: ' + crpEsc(a.to) : ''}</span>
-        <span style="white-space:nowrap"><label style="font-size:12px"><input type="checkbox" ${a.done ? 'checked' : ''} onchange="crpActDone('${r.id}','${a.aid}',this.checked)"> منجز</label> <a href="#" onclick="crpActDel('${r.id}','${a.aid}');return false" style="color:#a32d2d">حذف</a></span></div>
+        <span style="white-space:nowrap"><label style="font-size:12px"><input type="checkbox" ${a.done ? 'checked' : ''} onchange="crpActDone('${r.id}','${a.aid}',this.checked)"> منجز</label> <a href="#" onclick="crpEditAct('${r.id}','${a.aid}');return false">تعديل</a> <a href="#" onclick="crpActDel('${r.id}','${a.aid}');return false" style="color:#a32d2d">حذف</a></span></div>
         ${a.text ? `<div style="color:#444;margin-top:3px">${crpEsc(a.text)}</div>` : ''}</div>`).join('') || '<div style="font-size:12px;color:var(--muted)">لا توجد إجراءات بعد</div>'}</div>
     <div style="background:#f6f8f6;border-radius:8px;padding:8px;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px">
       <select id="crp-a-t" onchange="crpActType()">${CRP_AT.map(k => `<option>${k}</option>`).join('')}</select>
@@ -119,8 +119,9 @@ function crpDetail(r) {
       <input id="crp-a-od" type="date" title="تاريخ الصادر">
       <input id="crp-a-to" placeholder="الجهة المحوَّل إليها" style="display:none">
       <input id="crp-a-x" placeholder="تفاصيل الإجراء" style="grid-column:1/-1">
-      <button class="btn btn-sm" style="background:var(--g);color:#fff" onclick="crpAddAct('${r.id}')">➕ إضافة إجراء</button></div>
-    <div style="margin-top:12px"><b>سجل الحالة</b>${hist.slice().reverse().map(h => `<div style="font-size:12px;color:#555;padding:3px 0;border-bottom:1px dashed #eee">${crpEsc(crpFmtDT(h.at))} — ${crpHistLine(h)}</div>`).join('')}</div>`;
+      <button class="btn btn-sm" style="background:var(--g);color:#fff" id="crp-a-btn" onclick="crpAddAct('${r.id}')">➕ إضافة إجراء</button></div>
+    <div style="margin-top:12px"><b>سجل الحالة</b>${hist.map((h, i) => ({ h, i })).reverse().map(({ h, i }) => `<div style="font-size:12px;color:#555;padding:3px 0;border-bottom:1px dashed #eee;display:flex;justify-content:space-between;gap:8px"><span>${crpEsc(crpFmtDT(h.at))} — ${crpHistLine(h)}</span>${i > 0 ? `<a href="#" onclick="crpHistDel('${r.id}',${i});return false" style="color:#a32d2d;white-space:nowrap" title="حذف هذا السطر من السجل">✕</a>` : ''}</div>`).join('')}</div>`;
+  window.CRP_CUR = r; window.CRP_EDIT_AID = null;
 }
 function crpHistLine(h) {
   return h.kind === 'action' ? `<b style="color:#8A5A2B">📝 إجراء</b> — ${crpEsc(h.note)}` : `<b style="color:${CRP_STCOL[h.status] || '#444'}">${crpEsc(h.status)}</b>${h.note ? ' — ' + crpEsc(h.note) : ''}`;
@@ -138,7 +139,22 @@ async function crpSetStatus(id) {
 }
 async function crpAddAct(id) {
   const g = i => document.getElementById('crp-a-' + i).value;
-  const r = await api('/api/corr/' + id + '/action', 'POST', { type: g('t'), date: g('d'), out_no: g('no'), out_date: g('od'), to: g('to'), text: g('x') });
+  const body = { type: g('t'), date: g('d'), out_no: g('no'), out_date: g('od'), to: g('to'), text: g('x') };
+  const aid = window.CRP_EDIT_AID;
+  const r = aid ? await api('/api/corr/' + id + '/action/update', 'POST', { ...body, aid }) : await api('/api/corr/' + id + '/action', 'POST', body);
+  if (r && r.error) return alert(r.error); crpRefresh(id);
+}
+function crpEditAct(id, aid) {
+  const a = ((window.CRP_CUR || {}).actions || []).find(x => x.aid === aid); if (!a) return;
+  window.CRP_EDIT_AID = aid;
+  const set = (k, v) => { document.getElementById('crp-a-' + k).value = v || ''; };
+  set('t', a.type); set('d', a.date); set('no', a.out_no); set('od', a.out_date); set('to', a.to); set('x', a.text); crpActType();
+  const b = document.getElementById('crp-a-btn'); if (b) b.textContent = '💾 حفظ تعديل الإجراء';
+  document.getElementById('crp-a-x').scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+async function crpHistDel(id, idx) {
+  if (!confirm('حذف هذا السطر من سجل الحالة؟ (لا يؤثر على حالة المعاملة أو إجراءاتها)')) return;
+  const r = await api('/api/corr/' + id + '/history/delete', 'POST', { index: idx });
   if (r && r.error) return alert(r.error); crpRefresh(id);
 }
 async function crpActDone(id, aid, done) { await api('/api/corr/' + id + '/action/update', 'POST', { aid, done }); crpRefresh(id); }
