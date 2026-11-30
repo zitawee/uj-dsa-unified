@@ -3136,12 +3136,23 @@ app.post('/api/corr/:id/action', auth(['admin']), async (req, res) => {
   catch (e) { res.status(400).json({ error: e.message }); }
 });
 app.post('/api/corr/:id/action/update', auth(['admin']), async (req, res) => {
-  try { await corrActions(req.params.id, a => { const i = a.findIndex(x => x.aid === req.body.aid); if (i < 0) throw new Error('الإجراء غير موجود'); const was = a[i].done; a[i] = corrAct({ ...a[i], ...req.body }, a[i]); return was !== a[i].done ? (a[i].done ? 'إنجاز الإجراء: ' : 'إعادة فتح الإجراء: ') + corrActText(a[i]) : null; }, req.user.fullName || req.user.username); res.json({ ok: true }); }
+  try { await corrActions(req.params.id, a => { const i = a.findIndex(x => x.aid === req.body.aid); if (i < 0) throw new Error('الإجراء غير موجود'); const was = a[i].done, before = corrActText(a[i]); a[i] = corrAct({ ...a[i], ...req.body }, a[i]); if (was !== a[i].done) return (a[i].done ? 'إنجاز الإجراء: ' : 'إعادة فتح الإجراء: ') + corrActText(a[i]); const after = corrActText(a[i]); return after !== before ? 'تعديل إجراء: ' + after : null; }, req.user.fullName || req.user.username); res.json({ ok: true }); }
   catch (e) { res.status(400).json({ error: e.message }); }
 });
 app.post('/api/corr/:id/action/delete', auth(['admin']), async (req, res) => {
   try { await corrActions(req.params.id, a => { const i = a.findIndex(x => x.aid === req.body.aid); if (i < 0) return null; const x = a.splice(i, 1)[0]; return 'حذف إجراء: ' + corrActText(x); }, req.user.fullName || req.user.username); res.json({ ok: true }); }
   catch (e) { res.status(400).json({ error: e.message }); }
+});
+app.post('/api/corr/:id/history/delete', auth(['admin']), async (req, res) => {
+  try {
+    const doc = await Corr.findById(req.params.id); if (!doc) return res.status(404).json({ error: 'غير موجودة' });
+    const hist = (doc.get('history') || []).map(h => (h.toObject ? h.toObject() : h));
+    const i = Number(req.body.index);
+    if (!Number.isInteger(i) || i < 1 || i >= hist.length) return res.status(400).json({ error: 'سطر غير صالح' });
+    hist.splice(i, 1);
+    await Corr.updateOne({ _id: doc._id }, { $set: { history: hist } });
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 app.post('/api/corr/:id/delete', auth(['admin']), async (req, res) => {
   try { await Corr.deleteOne({ _id: req.params.id }); res.json({ ok: true }); } catch (e) { res.status(500).json({ error: e.message }); }
